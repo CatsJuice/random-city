@@ -35,6 +35,28 @@ async function canvasSignature(page) {
   })
 }
 
+async function expectNearObjectsLarger(page) {
+  const { near, far } = await page.evaluate(async () => {
+    const { Matrix4, Vector3 } = await import('/node_modules/three/build/three.module.js')
+    const { position, target, viewProjection } = window.__CITY__.inspect().camera
+    const projection = new Matrix4().fromArray(viewProjection)
+    const origin = new Vector3().fromArray(target)
+    const forward = origin.clone().sub(new Vector3().fromArray(position)).setY(0).normalize()
+    const right = forward.clone().cross(new Vector3(0, 1, 0))
+    const span = (offset) => {
+      const center = origin.clone().addScaledVector(forward, offset)
+      const left = center.clone().addScaledVector(right, -5).applyMatrix4(projection)
+      const end = center.clone().addScaledVector(right, 5).applyMatrix4(projection)
+      return { width: end.x - left.x, y: left.y }
+    }
+    return { near: span(-60), far: span(60) }
+  })
+
+  expect(near.y).toBeLessThan(far.y)
+  expect(far.width).toBeGreaterThan(0)
+  expect(near.width).toBeGreaterThan(far.width * 1.15)
+}
+
 test('coherent 3D city renders, moves, orbits, pans, regenerates and responds on mobile', async ({
   page
 }) => {
@@ -59,6 +81,7 @@ test('coherent 3D city renders, moves, orbits, pans, regenerates and responds on
   expect(initial.stats.buildings).toBeGreaterThan(50)
   expect(initial.stats.bridges).toBeGreaterThan(0)
   expect(firstPixels.colors).toBeGreaterThan(60)
+  await expectNearObjectsLarger(page)
   await page.screenshot({ path: new URL('rebuild-desktop.png', output).pathname })
   await page.waitForTimeout(1500)
   const desktopFps = await page.locator('.fps').innerText()
@@ -129,6 +152,7 @@ test('coherent 3D city renders, moves, orbits, pans, regenerates and responds on
   await page.waitForTimeout(700)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
   expect((await canvasSignature(page)).colors).toBeGreaterThan(50)
+  await expectNearObjectsLarger(page)
   await page.screenshot({ path: new URL('rebuild-mobile.png', output).pathname })
   await page.getByRole('button', { name: '城市设置', exact: true }).click()
   await page.getByRole('button', { name: '雨天', exact: true }).click()

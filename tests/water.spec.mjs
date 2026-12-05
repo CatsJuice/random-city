@@ -17,21 +17,14 @@ test('the ocean cutaway contains deep blue water above its sloping seabed', asyn
       const { seabedAt, WATER_LEVEL } = await import('/src/city/substrate.js')
       const state = window.__CITY__.inspect(), size = state.world.size
       const canvas = document.querySelector('.city-stage canvas')
-      const width = canvas.clientWidth, height = canvas.clientHeight, aspect = width / height
-      const halfHeight = (aspect < 1 ? 90 / aspect : 82) * size / 120
-      const camera = new THREE.OrthographicCamera(-halfHeight * aspect, halfHeight * aspect, halfHeight, -halfHeight, 0.1, 700)
-      camera.position.fromArray(state.camera.position)
-      camera.zoom = state.camera.zoom
-      camera.lookAt(new THREE.Vector3().fromArray(state.camera.target))
-      camera.updateProjectionMatrix()
-      camera.updateMatrixWorld()
+      const projection = new THREE.Matrix4().fromArray(state.camera.viewProjection)
       const image = document.createElement('canvas')
       image.width = canvas.width
       image.height = canvas.height
       const ctx = image.getContext('2d')
       ctx.drawImage(canvas, 0, 0)
       const pixel = (x, y, z) => {
-        const p = new THREE.Vector3(x, y, z).project(camera)
+        const p = new THREE.Vector3(x, y, z).applyMatrix4(projection)
         const px = Math.floor((p.x + 1) / 2 * image.width)
         const py = Math.floor((1 - p.y) / 2 * image.height)
         return Array.from(ctx.getImageData(px, py, 1, 1).data).slice(0, 3)

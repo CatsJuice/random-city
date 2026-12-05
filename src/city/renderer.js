@@ -425,10 +425,14 @@ export function createCity(container, options, events = {}) {
   renderer.domElement.setAttribute('aria-label', '可旋转的三维城市')
   renderer.domElement.setAttribute('role', 'img')
   container.appendChild(renderer.domElement)
-  const camera = new THREE.OrthographicCamera(-90, 90, 90, -90, 0.1, 700)
-  camera.position.set(112, 113, 150)
-  const controls = new OrbitControls(camera, renderer.domElement)
+  // Use a separate orbit camera so pan and zoom keep the same feel with perspective.
+  const orbitCamera = new THREE.OrthographicCamera(-90, 90, 90, -90, 0.1, 700)
+  const camera = new THREE.PerspectiveCamera(45, 1, 20, 1800)
+  const orbitOffset = new THREE.Vector3(112, 112, 150).multiplyScalar(1.6)
+  const orbitDistance = orbitOffset.length()
+  const controls = new OrbitControls(orbitCamera, renderer.domElement)
   controls.target.set(0, 1, 0)
+  orbitCamera.position.copy(controls.target).add(orbitOffset)
   controls.enableDamping = true
   controls.dampingFactor = 0.075
   controls.minPolarAngle = 0.01
@@ -442,6 +446,15 @@ export function createCity(container, options, events = {}) {
   controls.autoRotateSpeed = 0.4
   controls.touches.ONE = THREE.TOUCH.ROTATE
   controls.touches.TWO = THREE.TOUCH.DOLLY_PAN
+  function syncCamera() {
+    camera.position.copy(orbitCamera.position)
+    camera.quaternion.copy(orbitCamera.quaternion)
+    if (camera.zoom !== orbitCamera.zoom) {
+      camera.zoom = orbitCamera.zoom
+      camera.updateProjectionMatrix()
+    }
+  }
+  controls.addEventListener('change', syncCamera)
   controls.update()
   controls.saveState()
   const ambient = new THREE.HemisphereLight('#e7f4ff', '#afae91', 2.5)
@@ -472,13 +485,18 @@ export function createCity(container, options, events = {}) {
   scene.add(floor, root)
   function resize() {
     const w = container.clientWidth,
-      h = container.clientHeight,
-      aspect = w / h,
-      halfHeight = ((aspect < 1 ? 90 / aspect : 82) * state.size) / 120
-    camera.left = -halfHeight * aspect
-    camera.right = halfHeight * aspect
-    camera.top = halfHeight
-    camera.bottom = -halfHeight
+      h = container.clientHeight
+    if (!w || !h) return
+    const aspect = w / h,
+      extent = state.size / 120,
+      halfHeight = (aspect < 1 ? 90 / aspect : 82) * extent
+    orbitCamera.left = -halfHeight * aspect
+    orbitCamera.right = halfHeight * aspect
+    orbitCamera.top = halfHeight
+    orbitCamera.bottom = -halfHeight
+    orbitCamera.updateProjectionMatrix()
+    camera.aspect = aspect
+    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(halfHeight / (orbitDistance * extent)))
     camera.updateProjectionMatrix()
     renderer.setSize(w, h)
     if (ready) renderer.render(scene, camera)
@@ -630,7 +648,7 @@ export function createCity(container, options, events = {}) {
     }
     controls.update()
     if (ready) {
-      root.userData.vegetation?.update(camera, container.clientHeight)
+      root.userData.vegetation?.update(camera, container.clientHeight, controls.getDistance())
       traffic.update(active, seconds)
       lights.update(seconds)
       weather.update(state.weather, active, seconds)
@@ -685,21 +703,20 @@ export function createCity(container, options, events = {}) {
       controls.reset()
       const extent = state.size / 120
       controls.target.set(0, 1, 0)
-      camera.position.set(112 * extent, 113 * extent, 150 * extent)
-      camera.zoom = 1
-      camera.updateProjectionMatrix()
+      orbitCamera.position.copy(controls.target).addScaledVector(orbitOffset, extent)
       controls.update()
     },
     overview() {
       controls.target.set(0, 0, 0)
-      camera.position.set(0, (200 * state.size) / 120, 0.1)
-      camera.zoom = 1.1
-      camera.updateProjectionMatrix()
+      orbitCamera.position.set(0, (orbitDistance * state.size) / 120, 0.1)
+      orbitCamera.zoom = 1.1
+      orbitCamera.updateProjectionMatrix()
       controls.update()
     },
     zoom(factor) {
-      camera.zoom = THREE.MathUtils.clamp(camera.zoom * factor, controls.minZoom, controls.maxZoom)
-      camera.updateProjectionMatrix()
+      orbitCamera.zoom = THREE.MathUtils.clamp(orbitCamera.zoom * factor, controls.minZoom, controls.maxZoom)
+      orbitCamera.updateProjectionMatrix()
+      syncCamera()
     },
     screenshot() {
       renderer.render(scene, camera)
@@ -709,6 +726,7 @@ export function createCity(container, options, events = {}) {
       a.click()
     },
     inspect() {
+      camera.updateMatrixWorld()
       return {
         ready,
         seed: world?.seed,
@@ -728,7 +746,10 @@ export function createCity(container, options, events = {}) {
         camera: {
           position: camera.position.toArray(),
           target: controls.target.toArray(),
-          zoom: camera.zoom
+          zoom: camera.zoom,
+          viewProjection: new THREE.Matrix4()
+            .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+            .toArray()
         },
         render: { ...renderer.info.render },
         memory: { ...renderer.info.memory }

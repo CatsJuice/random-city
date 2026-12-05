@@ -73,8 +73,9 @@ export function buildVegetation(world, parent, uniforms) {
   geometry.addEventListener('dispose', () => meshes.forEach(mesh => mesh.dispose()))
   const frustum = new THREE.Frustum(), projection = new THREE.Matrix4()
   return {
-    update(camera, viewportHeight) {
-      const pixelsPerUnit = viewportHeight * camera.zoom / (camera.top - camera.bottom)
+    update(camera, viewportHeight, focusDistance) {
+      const depth = camera.isPerspectiveCamera ? focusDistance : 1
+      const pixelsPerUnit = viewportHeight * camera.projectionMatrix.elements[5] / (2 * depth)
       growth.value = THREE.MathUtils.smoothstep(pixelsPerUnit, 12, 24)
       camera.updateMatrixWorld()
       frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
